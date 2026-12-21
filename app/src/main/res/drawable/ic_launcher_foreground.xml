@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer subtle focus ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z"
+        android:strokeWidth="4.5"
+        android:strokeColor="#22C55E" />
+    <!-- Accent gap arc in coral representing awareness -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M75.2,32.8 A30,30 0 0,1 84,54"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeColor="#EF4444" />
+    <!-- Inner target dot / shield eye -->
+    <path
+        android:fillColor="#19222E"
+        android:pathData="M54,36 A18,18 0 1,1 53.99,36 Z" />
+    <!-- Checkmark / audit tick -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45,54 L51.5,60.5 L64,47.5"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeColor="#22C55E" />
+</vector>

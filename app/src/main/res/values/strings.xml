@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FocusAudit</string>
+    <string name="channel_monitor_name">Live Usage Monitor</string>
+    <string name="channel_monitor_desc">Shows today\'s live Kaam vs Timepass timer in the background.</string>
+    <string name="channel_report_name">Night Reality Report</string>
+    <string name="channel_report_desc">Daily 9:30 PM accountability summary notification.</string>
+    <string name="channel_alert_name">Mindful Alerts</string>
+    <string name="channel_alert_desc">Fallback nudges when floating overlay permission is disabled.</string>
+</resources>
