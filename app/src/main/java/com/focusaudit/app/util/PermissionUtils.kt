@@ -2,6 +2,7 @@ package com.focusaudit.app.util
 
 import android.app.AlarmManager
 import android.app.AppOpsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,14 +11,19 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.text.TextUtils
 import androidx.core.content.ContextCompat
+import com.focusaudit.app.service.ContextAccessibilityService
+import com.focusaudit.app.service.ContextNotificationListenerService
 
 data class PermissionStatus(
     val usageAccess: Boolean = false,
     val overlay: Boolean = false,
     val notifications: Boolean = false,
     val batteryUnrestricted: Boolean = false,
-    val exactAlarm: Boolean = true
+    val exactAlarm: Boolean = true,
+    val accessibilityContext: Boolean = false,
+    val notificationContext: Boolean = false
 ) {
     val allCoreGranted: Boolean
         get() = usageAccess && overlay && notifications && batteryUnrestricted
@@ -31,7 +37,9 @@ object PermissionUtils {
             overlay = hasOverlayPermission(context),
             notifications = hasNotificationPermission(context),
             batteryUnrestricted = isIgnoringBatteryOptimizations(context),
-            exactAlarm = canScheduleExactAlarms(context)
+            exactAlarm = canScheduleExactAlarms(context),
+            accessibilityContext = isAccessibilityServiceEnabled(context),
+            notificationContext = isNotificationListenerEnabled(context)
         )
     }
 
@@ -83,6 +91,29 @@ object PermissionUtils {
         }
     }
 
+    fun isAccessibilityServiceEnabled(context: Context): Boolean {
+        val expected = ComponentName(context, ContextAccessibilityService::class.java).flattenToString()
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val splitter = TextUtils.SimpleStringSplitter(':')
+        splitter.setString(enabled)
+        while (splitter.hasNext()) {
+            if (splitter.next().equals(expected, ignoreCase = true)) return true
+        }
+        return false
+    }
+
+    fun isNotificationListenerEnabled(context: Context): Boolean {
+        val expected = ComponentName(context, ContextNotificationListenerService::class.java).flattenToString()
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ) ?: return false
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
     fun usageAccessIntent(): Intent {
         return Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -101,6 +132,18 @@ object PermissionUtils {
     fun batteryOptimizationIntent(context: Context): Intent {
         return Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun accessibilitySettingsIntent(): Intent {
+        return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun notificationListenerSettingsIntent(): Intent {
+        return Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }

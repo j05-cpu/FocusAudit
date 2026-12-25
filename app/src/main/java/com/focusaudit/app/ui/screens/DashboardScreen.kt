@@ -21,10 +21,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentPasteSearch
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -33,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -44,10 +47,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.focusaudit.app.data.local.ActiveOfflineSession
+import com.focusaudit.app.data.model.AppCategory
 import com.focusaudit.app.data.repository.LiveTrackingState
 import com.focusaudit.app.ui.components.CategoryBadge
 import com.focusaudit.app.ui.components.OfflineKaamPickerContent
@@ -80,6 +85,11 @@ fun DashboardScreen(
     activeOffline: ActiveOfflineSession?,
     offlineElapsedMs: Long,
     activeWorkReason: String?,
+    statusBanner: String?,
+    onDismissBanner: () -> Unit,
+    onMarkCurrentAs: (AppCategory) -> Unit,
+    onFlipLastBlock: () -> Unit,
+    onReadClipboardContext: () -> Unit,
     onStartOffline: (tag: String, reason: String?) -> Unit,
     onStopOffline: () -> Unit,
     onSetWorkReason: (String) -> Unit,
@@ -91,7 +101,7 @@ fun DashboardScreen(
     var showWorkReasonSheet by remember { mutableStateOf(false) }
 
     val summary = reportState.summary
-    val hasData = (summary.totalKaamMs + summary.timepassDurationMs) > 0L
+    val hasData = (summary.totalKaamMs + summary.timepassDurationMs + summary.reviewDurationMs) > 0L
 
     Column(
         modifier = Modifier
@@ -118,7 +128,6 @@ fun DashboardScreen(
                 )
             }
 
-            // Live service pill
             val isLive = liveState.isServiceRunning && permissions.usageAccess
             Surface(
                 color = if (isLive) EmeraldContainer else CoralContainer,
@@ -147,7 +156,25 @@ fun DashboardScreen(
             }
         }
 
-        // Permission warning banner if anything core is missing
+        if (!statusBanner.isNullOrBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                color = Color(0xFF0E2530),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onDismissBanner() }
+            ) {
+                Text(
+                    text = statusBanner,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFF7DD3FC),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+        }
+
         if (!permissions.usageAccess || !permissions.overlay) {
             Spacer(Modifier.height(14.dp))
             Surface(
@@ -191,7 +218,7 @@ fun DashboardScreen(
             }
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
 
         // Focus Score Hero Card
         Surface(
@@ -207,10 +234,10 @@ fun DashboardScreen(
                 ScoreRingGauge(
                     scorePercent = summary.productivityScore,
                     hasData = hasData,
-                    size = 152.dp,
+                    size = 148.dp,
                     strokeWidth = 12.dp
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = summary.verdict,
                     style = MaterialTheme.typography.titleMedium,
@@ -218,7 +245,7 @@ fun DashboardScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (reportState.streakDays > 0) {
@@ -258,10 +285,24 @@ fun DashboardScreen(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Alert: ${thresholdMinutes}m Timepass",
+                            text = "Alert: ${thresholdMinutes}m",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
+                    }
+                    if (summary.reviewDurationMs > 0L) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF0E2530))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Review: ${TimeUtils.formatDurationCompact(summary.reviewDurationMs)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF38BDF8)
+                            )
+                        }
                     }
                 }
             }
@@ -292,6 +333,154 @@ fun DashboardScreen(
                 accentColor = CoralTimepass,
                 modifier = Modifier.weight(1f)
             )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Context-Aware Active Session & Fast One-Tap Flip Card
+        Surface(
+            color = CardDark,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, CardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenApps() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Active Context • ${liveState.currentSignalSource.label}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = liveState.currentAppName,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        if (!liveState.currentContextTag.isNullOrBlank()) {
+                            Text(
+                                text = "${liveState.currentContextTag}  •  ${(liveState.currentConfidence * 100).toInt()}% conf",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF38BDF8)
+                            )
+                        }
+                    }
+                    CategoryBadge(category = liveState.currentCategory)
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Fast one-tap mid-session override buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        color = EmeraldContainer,
+                        shape = RoundedCornerShape(11.dp),
+                        border = BorderStroke(1.dp, EmeraldWork.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onMarkCurrentAs(AppCategory.WORK) }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Mark Kaam",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = EmeraldWork
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = CoralContainer,
+                        shape = RoundedCornerShape(11.dp),
+                        border = BorderStroke(1.dp, CoralTimepass.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onMarkCurrentAs(AppCategory.TIMEPASS) }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Timepass",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = CoralTimepass
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = ObsidianBg,
+                        shape = RoundedCornerShape(11.dp),
+                        border = BorderStroke(1.dp, CardBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onFlipLastBlock() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = null,
+                                tint = TextPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Flip Last",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = onReadClipboardContext,
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentPasteSearch,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Classify Copied Link / Keyword (Clipboard)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary
+                    )
+                }
+
+                if (!liveState.lastOverrideMessage.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = liveState.lastOverrideMessage,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EmeraldWork
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -342,11 +531,7 @@ fun DashboardScreen(
                 Spacer(Modifier.height(14.dp))
                 Button(
                     onClick = {
-                        if (activeOffline != null) {
-                            onStopOffline()
-                        } else {
-                            showOfflineSheet = true
-                        }
+                        if (activeOffline != null) onStopOffline() else showOfflineSheet = true
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (activeOffline != null) CoralTimepass else AmberOffline,
@@ -419,47 +604,8 @@ fun DashboardScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        // Current Foreground App & Quick Links
-        Surface(
-            color = CardDark,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, CardBorder),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onOpenApps() }
-        ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Last Detected App",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = liveState.currentAppName,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-                CategoryBadge(category = liveState.currentCategory)
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = TextSecondary
-                )
-            }
-        }
-
         Spacer(Modifier.height(16.dp))
 
-        // Primary CTA: View Today's Report
         Button(
             onClick = onOpenReport,
             colors = ButtonDefaults.buttonColors(

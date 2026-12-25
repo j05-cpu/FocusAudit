@@ -5,7 +5,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.focusaudit.app.data.local.PreferencesManager
@@ -15,10 +20,30 @@ import java.util.concurrent.TimeUnit
 object DailyReportScheduler {
     private const val ALARM_REQUEST_CODE = 9300
     private const val WORK_NAME = "focusaudit_daily_report_backup"
+    private const val SYNC_WORK_NAME = "focusaudit_report_sync_queue"
 
     fun scheduleDailyReport(context: Context) {
         scheduleExactAlarm(context)
         scheduleWorkManagerBackup(context)
+    }
+
+    fun enqueueReportSync(context: Context) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        val request = OneTimeWorkRequestBuilder<ReportSyncWorker>()
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+
+        runCatching {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                SYNC_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
+        }
     }
 
     fun scheduleExactAlarm(context: Context) {

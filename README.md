@@ -1,40 +1,41 @@
 # FocusAudit
 
-A **100% offline**, native Android productivity & anti-doomscrolling app built in **Kotlin + Jetpack Compose + Material 3 (Dark Theme) + Room Database**.
+A **privacy-first, offline-first** native Android productivity & anti-doomscrolling app built in **Kotlin + Jetpack Compose + Material 3 (Dark Theme) + Room Database** — with **zero third-party trackers and zero added external SDKs**.
 
-FocusAudit tracks real foreground app usage in the background, interrupts mindless scrolling (Instagram Reels, YouTube Shorts, games) with a smart **"Kispe & Kyun?"** floating dialog, logs manual **Offline Kaam**, and delivers an honest **Daily Night Reality Report at 9:30 PM**.
+FocusAudit classifies **Kaam vs. Timepass** by **actual activity context** (domain, page/window title, Pinterest board keywords, notification/clipboard/share hints) instead of only the open app package name, supports **one-tap mid-session flipping**, and queues **9:30 PM Night Reality Reports** locally with optional automatic webhook sync when online.
 
 ## Key Features
 
-1. **Onboarding & Permissions Setup (`OnboardingScreen`)**
-   - Step-by-step live-checked setup cards for:
-     - **Usage Access** (`PACKAGE_USAGE_STATS` → `Settings.ACTION_USAGE_ACCESS_SETTINGS`)
-     - **Display Over Other Apps** (`SYSTEM_ALERT_WINDOW` → `Settings.ACTION_MANAGE_OVERLAY_PERMISSION`)
-     - **Post Notifications** (`POST_NOTIFICATIONS` on Android 13+)
-     - **Battery Optimization Exemption** (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) with Vivo / Funtouch OS background power & autostart guidance.
+1. **Context-Aware Rule Engine (Browsers & Mixed Apps)**
+   - Chrome, Firefox, Edge, Brave, Pinterest, YouTube, Reddit, and X are **never locked** into a static Kaam/Neutral bucket — they default to **Unclassified / Review** until rules or manual overrides match the live context.
+   - Pre-seeded + user-editable **domain & keyword allowlists/blocklists** (`ContextRuleEntity` in Room):
+     - Kaam domains (`github.com`, `stackoverflow.com`, `developer.android.com`, `figma.com`, `notion.so`, `docs.google.com`, etc.)
+     - Timepass domains (`instagram.com`, `netflix.com`, `hotstar.com`, `x.com`, `cricbuzz.com`, etc.)
+     - Mixed Pinterest/YouTube keywords (e.g., *wireframe / ui design / moodboard / tutorial* → **Kaam** vs. *meme / shorts / funny / vlog* → **Timepass**).
+   - Optional signal collectors (all opt-in, zero external libraries):
+     - **Accessibility Context Reader** (`ContextAccessibilityService`) — reads only browser URL-bar domains and safe non-password titles (throttled every 1.5s).
+     - **Notification Topic Hints** (`ContextNotificationListenerService`) — extracts safe domain/topic keywords in memory and discards raw message bodies.
+     - **Share Intent Target** (`ShareContextActivity`) — share any Chrome/Pinterest link directly to FocusAudit to classify and save as a rule.
+     - **User-Triggered Clipboard Tag Check** — reads clipboard only on tap, never silently in background.
 
-2. **Real-Time Background Usage & Category Engine**
-   - Foreground service [`UsageMonitorService`](app/src/main/java/com/focusaudit/app/service/UsageMonitorService.kt) using `foregroundServiceType="specialUse"` with a persistent minimal notification displaying live **Kaam vs. Timepass**.
-   - Polls `UsageStatsManager.queryEvents()` every **5 seconds** (screen-on aware, midnight rollover safe).
-   - Smart default classification for Indian/Android apps (Chrome, Termux, GitHub, Antigravity, Notes → **Work**; Instagram, YouTube, Facebook, Snapchat, BGMI, Free Fire → **Timepass**; Phone, Settings, UPI → **Neutral**), plus a searchable **App Categories** editor.
-   - Manual **Offline Kaam Timer** on the dashboard with quick tags (*Field/Delivery Work*, *Study/Reading*, *Planning*, *Other*) and quick reason tagging for Work sessions.
+2. **Fast Manual Override & Mid-Session Flip**
+   - One-tap actions directly on the persistent **"FocusAudit"** notification and on the Home dashboard:
+     - **Mark Kaam** — closes the current segment at `now` (preserving prior minutes) and opens a fresh Kaam segment.
+     - **Timepass** — splits cleanly into a Timepass segment without losing earlier Kaam minutes.
+     - **Flip Last** — toggles the most recent block between Kaam ↔ Timepass.
 
-3. **Smart "Kispe & Kyun" Interruption Overlay (`OverlayManager`)**
-   - Triggers a floating `WindowManager` overlay after **5 / 10 / 15 minutes** (default 10m) of continuous Timepass usage:
-     > *"10 mins of Timepass on [App Name]! Yeh kyun kar rahe ho?"*
-   - 1-tap reason chips: **Bore ho raha hoon**, **Thak gaya hoon / Stress**, **Aadat se khul gaya**, or **Kaam ki research hai** (reclassifies that session as **Work**).
-   - **Stop & Close App** button sends the user straight back to the Home screen.
-   - Safe notification fallback when overlay permission is not enabled.
+3. **Offline-First Room Storage + End-of-Day Report Queue**
+   - Room Database v2 (`Migration(1, 2)`) stores every event segment with `startTimeMs`, `endTimeMs`, `packageName`, `contextTag`, `category`, `confidence`, and `signalSource`.
+   - Daily **9:30 PM Night Reality Report** breaks down **Kaam**, **Timepass**, **Unclassified / Review**, and **Top Domains & Contexts** with match confidence.
+   - Reports are always exported locally to JSON/TXT and queued in `pending_reports`. If you configure an optional **Webhook URL** in Settings, `ReportSyncWorker` (`WorkManager` + `NetworkType.CONNECTED` + built-in `HttpURLConnection`) delivers queued reports automatically when connectivity returns.
 
-4. **Daily Night Reality Report (9:30 PM)**
-   - Scheduled via `AlarmManager` exact alarms + `WorkManager` periodic fallback.
-   - Notification title: *"Aaj ka Hisab Taiyar Hai — Dekho kitna kaam aur kitna timepass kiya"*.
-   - Report includes **Total Kaam vs. Total Timepass**, **Productivity Score (%)** with Hinglish verdict, **Kispe & Kyun Breakdown**, **7-Day Streak & History**, and **1-Tap Copy / Share Report** for WhatsApp/Notes.
+4. **Privacy & Battery Guardrails**
+   - [`ContextSanitizer`](app/src/main/java/com/focusaudit/app/util/ContextSanitizer.kt) strips URL paths/query params/tokens and blocks password fields, OTPs, emails, and numeric secrets.
+   - Monitoring pauses automatically when the screen is off; Accessibility tree scanning is throttled and restricted to mixed/browser apps.
+   - `INTERNET` and `ACCESS_NETWORK_STATE` are used **only** when a user explicitly configures a webhook URL for queued report delivery.
 
-5. **100% Offline & GitHub Actions Build**
-   - Zero internet permission, zero backend, zero API keys — everything stored locally in **Room**.
-   - `compileSdk 35`, `minSdk 26`, Java 17, Gradle Kotlin DSL.
-   - Push to GitHub to automatically build and download `app-debug.apk` from `.github/workflows/build-apk.yml`.
+5. **Redesigned Adaptive App Icon**
+   - Luminous emerald-to-cyan focus aperture ring paired with a warm coral-amber awareness arc, dark-glass core, precision audit checkmark, spark accent, and Android 13+ monochrome themed icon layer.
 
 ## Build Locally
 
@@ -42,7 +43,4 @@ FocusAudit tracks real foreground app usage in the background, interrupts mindle
 ./gradlew assembleDebug
 ```
 
-Output APK:
-```
-app/build/outputs/apk/debug/app-debug.apk
-```
+Output APK: `app/build/outputs/apk/debug/app-debug.apk`

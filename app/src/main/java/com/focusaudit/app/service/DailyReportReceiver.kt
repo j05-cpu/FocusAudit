@@ -22,11 +22,18 @@ class DailyReportReceiver : BroadcastReceiver() {
 
                 if (forceTest || app.preferences.getLastReportNotifiedDate() != todayKey) {
                     val summary = app.repository.getSummaryOrCompute(todayKey)
+                    // Always queue + locally export the EOD report first (offline-first)
+                    app.repository.queueEndOfDayReport(todayKey)
+                    if (app.preferences.getWebhookUrl().isNotBlank()) {
+                        DailyReportScheduler.enqueueReportSync(appContext)
+                    }
+
                     NotificationHelper.showNightReportNotification(
                         context = appContext,
                         score = summary.productivityScore,
                         workMs = summary.totalKaamMs,
                         timepassMs = summary.timepassDurationMs,
+                        reviewMs = summary.reviewDurationMs,
                         verdict = summary.verdict
                     )
                     if (!forceTest) {

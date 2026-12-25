@@ -26,17 +26,24 @@ class DailyReportWorker(
 
         if (isPastReportTime && !alreadySent) {
             val summary = app.repository.getSummaryOrCompute(todayKey)
+            app.repository.queueEndOfDayReport(todayKey)
+            if (app.preferences.getWebhookUrl().isNotBlank()) {
+                DailyReportScheduler.enqueueReportSync(applicationContext)
+            }
             NotificationHelper.showNightReportNotification(
                 context = applicationContext,
                 score = summary.productivityScore,
                 workMs = summary.totalKaamMs,
                 timepassMs = summary.timepassDurationMs,
+                reviewMs = summary.reviewDurationMs,
                 verdict = summary.verdict
             )
             app.preferences.setLastReportNotifiedDate(todayKey)
+        } else if (app.preferences.getWebhookUrl().isNotBlank()) {
+            // Drain any previously queued offline reports once connected
+            DailyReportScheduler.enqueueReportSync(applicationContext)
         }
 
-        // Also keep exact alarm armed
         DailyReportScheduler.scheduleExactAlarm(applicationContext)
         return Result.success()
     }

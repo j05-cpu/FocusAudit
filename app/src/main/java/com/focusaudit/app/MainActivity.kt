@@ -47,7 +47,6 @@ import com.focusaudit.app.ui.screens.DashboardScreen
 import com.focusaudit.app.ui.screens.NightReportScreen
 import com.focusaudit.app.ui.screens.OnboardingScreen
 import com.focusaudit.app.ui.screens.SettingsScreen
-import com.focusaudit.app.ui.theme.CardDark
 import com.focusaudit.app.ui.theme.EmeraldContainer
 import com.focusaudit.app.ui.theme.EmeraldWork
 import com.focusaudit.app.ui.theme.FocusAuditTheme
@@ -108,14 +107,18 @@ private fun FocusAuditRoot(
     val liveState by viewModel.liveState.collectAsStateWithLifecycle()
     val reportState by viewModel.reportState.collectAsStateWithLifecycle()
     val appCategories by viewModel.appCategories.collectAsStateWithLifecycle()
+    val contextRules by viewModel.contextRules.collectAsStateWithLifecycle()
+    val pendingReports by viewModel.pendingReports.collectAsStateWithLifecycle()
     val thresholdMinutes by viewModel.thresholdMinutes.collectAsStateWithLifecycle()
     val monitoringEnabled by viewModel.monitoringEnabled.collectAsStateWithLifecycle()
+    val contextSignalsEnabled by viewModel.contextSignalsEnabled.collectAsStateWithLifecycle()
+    val webhookUrl by viewModel.webhookUrl.collectAsStateWithLifecycle()
     val onboardingDone by viewModel.onboardingDone.collectAsStateWithLifecycle()
     val activeOffline by viewModel.activeOffline.collectAsStateWithLifecycle()
     val offlineElapsedMs by viewModel.offlineElapsedMs.collectAsStateWithLifecycle()
     val activeWorkReason by viewModel.activeWorkReason.collectAsStateWithLifecycle()
+    val statusBanner by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
 
-    // Re-check permissions whenever returning from Android Settings
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -132,7 +135,6 @@ private fun FocusAuditRoot(
         Screen.Onboarding.route
     }
 
-    // Handle deep link from 9:30 PM notification or monitor notification
     LaunchedEffect(pendingRoute) {
         if (pendingRoute != null) {
             navController.navigate(pendingRoute) {
@@ -171,12 +173,7 @@ private fun FocusAuditRoot(
                                     }
                                 }
                             },
-                            icon = {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = item.screen.label
-                                )
-                            },
+                            icon = { Icon(imageVector = item.icon, contentDescription = item.screen.label) },
                             label = { Text(item.screen.label) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = EmeraldWork,
@@ -191,15 +188,8 @@ private fun FocusAuditRoot(
             }
         }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            NavHost(
-                navController = navController,
-                startDestination = startDestination
-            ) {
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            NavHost(navController = navController, startDestination = startDestination) {
                 composable(Screen.Onboarding.route) {
                     OnboardingScreen(
                         permissions = permissions,
@@ -222,6 +212,11 @@ private fun FocusAuditRoot(
                         activeOffline = activeOffline,
                         offlineElapsedMs = offlineElapsedMs,
                         activeWorkReason = activeWorkReason,
+                        statusBanner = statusBanner,
+                        onDismissBanner = { viewModel.clearStatusBanner() },
+                        onMarkCurrentAs = { cat -> viewModel.markCurrentAs(cat) },
+                        onFlipLastBlock = { viewModel.flipLastBlock() },
+                        onReadClipboardContext = { viewModel.readClipboardContext() },
                         onStartOffline = { tag, reason -> viewModel.startOfflineKaam(tag, reason) },
                         onStopOffline = { viewModel.stopOfflineKaam() },
                         onSetWorkReason = { reason -> viewModel.setActiveWorkReason(reason) },
@@ -231,9 +226,7 @@ private fun FocusAuditRoot(
                                 launchSingleTop = true
                             }
                         },
-                        onOpenSetup = {
-                            navController.navigate(Screen.Onboarding.route)
-                        },
+                        onOpenSetup = { navController.navigate(Screen.Onboarding.route) },
                         onOpenApps = {
                             navController.navigate(Screen.Apps.route) {
                                 popUpTo(Screen.Dashboard.route) { saveState = true }
@@ -246,15 +239,24 @@ private fun FocusAuditRoot(
                 composable(Screen.Apps.route) {
                     AppsCategoryScreen(
                         apps = appCategories,
+                        rules = contextRules,
                         onChangeCategory = { app, cat -> viewModel.setAppCategory(app, cat) },
-                        onRefreshApps = { viewModel.syncAppsNow() }
+                        onRefreshApps = { viewModel.syncAppsNow() },
+                        onAddRule = { pkg, type, pattern, cat, lbl ->
+                            viewModel.addContextRule(pkg, type, pattern, cat, lbl)
+                        },
+                        onToggleRule = { id, enabled -> viewModel.toggleRuleEnabled(id, enabled) },
+                        onDeleteRule = { id -> viewModel.deleteRule(id) }
                     )
                 }
 
                 composable(Screen.Report.route) {
                     NightReportScreen(
                         reportState = reportState,
-                        onBuildShareText = { viewModel.buildShareableReportText() }
+                        pendingReports = pendingReports,
+                        onBuildShareText = { viewModel.buildShareableReportText() },
+                        onQueueAndExportNow = { viewModel.queueAndExportReportNow() },
+                        onRetrySync = { viewModel.retryPendingSync() }
                     )
                 }
 
@@ -262,12 +264,14 @@ private fun FocusAuditRoot(
                     SettingsScreen(
                         thresholdMinutes = thresholdMinutes,
                         monitoringEnabled = monitoringEnabled,
+                        contextSignalsEnabled = contextSignalsEnabled,
+                        webhookUrl = webhookUrl,
                         permissions = permissions,
                         onSetThreshold = { mins -> viewModel.setThresholdMinutes(mins) },
                         onToggleMonitoring = { enabled -> viewModel.setMonitoringEnabled(enabled) },
-                        onOpenPermissions = {
-                            navController.navigate(Screen.Onboarding.route)
-                        },
+                        onToggleContextSignals = { enabled -> viewModel.setContextSignalsEnabled(enabled) },
+                        onSaveWebhookUrl = { url -> viewModel.setWebhookUrl(url) },
+                        onOpenPermissions = { navController.navigate(Screen.Onboarding.route) },
                         onPreviewOverlay = { viewModel.previewOverlay() },
                         onTestReportNotification = { viewModel.triggerTestNightReport() },
                         onClearHistory = { viewModel.clearAllHistory() }

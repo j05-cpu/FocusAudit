@@ -6,13 +6,16 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.content.pm.ServiceInfo
 import androidx.core.content.ContextCompat
 import com.focusaudit.app.FocusAuditApp
 import com.focusaudit.app.data.model.AppCategory
+import com.focusaudit.app.data.model.ContextSignal
+import com.focusaudit.app.data.model.SignalSource
+import com.focusaudit.app.util.ContextSanitizer
 import com.focusaudit.app.util.PermissionUtils
 import com.focusaudit.app.util.TimeUtils
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +35,10 @@ class UsageMonitorService : Service() {
 
     private var activePackage: String? = null
     private var activeAppName: String = "Idle"
+    private var activeContextTag: String? = null
     private var activeCategory: AppCategory = AppCategory.NEUTRAL
+    private var activeConfidence: Float = 0.0f
+    private var activeSignalSource: SignalSource = SignalSource.APP
     private var activeSessionId: Long? = null
     private var activeSessionStartMs: Long = 0L
     private var activeDateKey: String = TimeUtils.todayKey()
@@ -41,7 +47,10 @@ class UsageMonitorService : Service() {
     private var lastTickMs: Long = 0L
     private var lastQueryMs: Long = 0L
     private var lastOverlayDismissedAtMs: Long = 0L
-    private var sessionReclassifiedToWork: Boolean = false
+
+    /** Sticky manual override so mid-session flip isn't immediately reverted by rules. */
+    private var stickyOverrideKey: String? = null
+    private var stickyOverrideCategory: AppCategory? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -60,6 +69,23 @@ class UsageMonitorService : Service() {
                 showTestOverlay()
                 return START_STICKY
             }
+            ACTION_OVERRIDE_CURRENT -> {
+                val catName = intent.getStringExtra(EXTRA_OVERRIDE_CATEGORY)
+                val overrideTag = intent.getStringExtra(EXTRA_OVERRIDE_CONTEXT)
+                if (catName != null) {
+                    val cat = AppCategory.fromName(catName)
+                    serviceScope.launch {
+                        handleManualOverride(cat, overrideTag)
+                    }
+                }
+                return START_STICKY
+            }
+            ACTION_FLIP_LAST -> {
+                serviceScope.launch {
+                    handleFlipLastBlock()
+                }
+                return START_STICKY
+            }
         }
 
         val app = application as FocusAuditApp
@@ -68,7 +94,9 @@ class UsageMonitorService : Service() {
             context = this,
             workMs = live.todayTotalKaamMs,
             timepassMs = live.todayTimepassMs,
+            reviewMs = live.todayReviewMs,
             currentAppName = live.currentAppName,
+            currentContextTag = live.currentContextTag,
             currentCategory = live.currentCategory,
             isOfflineActive = app.preferences.activeOffline.value != null
         )
@@ -108,13 +136,14 @@ class UsageMonitorService : Service() {
         repository.updateLiveState { it.copy(isServiceRunning = true) }
 
         monitorJob = serviceScope.launch {
-            // Hydrate today's totals on startup
+            repository.ensureDefaultContextRulesSeeded()
             val initialSummary = repository.getSummaryOrCompute(TimeUtils.todayKey())
             repository.updateLiveState {
                 it.copy(
                     todayWorkMs = initialSummary.workDurationMs,
                     todayOfflineMs = initialSummary.offlineDurationMs,
-                    todayTimepassMs = initialSummary.timepassDurationMs
+                    todayTimepassMs = initialSummary.timepassDurationMs,
+                    todayReviewMs = initialSummary.reviewDurationMs
                 )
             }
 
@@ -130,25 +159,28 @@ class UsageMonitorService : Service() {
                         finalizeActiveSession(now)
                         activeDateKey = todayKey
                         continuousTimepassMs = 0L
+                        stickyOverrideKey = null
+                        stickyOverrideCategory = null
                         val summary = repository.getSummaryOrCompute(todayKey)
                         repository.updateLiveState {
                             it.copy(
                                 todayWorkMs = summary.workDurationMs,
                                 todayOfflineMs = summary.offlineDurationMs,
-                                todayTimepassMs = summary.timepassDurationMs
+                                todayTimepassMs = summary.timepassDurationMs,
+                                todayReviewMs = summary.reviewDurationMs
                             )
                         }
                     }
 
                     val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-                    val isScreenOn = powerManager.isInteractive
-
-                    if (!isScreenOn) {
+                    if (!powerManager.isInteractive) {
                         finalizeActiveSession(now)
                         continuousTimepassMs = 0L
                         activePackage = null
                         activeAppName = "Screen Off"
+                        activeContextTag = null
                         activeCategory = AppCategory.NEUTRAL
+                        activeConfidence = 0.0f
                         updateNotificationAndState(repository, preferences, now, 0L)
                         delay(POLL_INTERVAL_MS)
                         continue
@@ -168,52 +200,117 @@ class UsageMonitorService : Service() {
                         continue
                     }
 
-                    // Ignore FocusAudit itself from resetting/adding timepass unless switching directly
                     val isOwnApp = detectedPkg == packageName
                     val appEntry = repository.getOrClassifyApp(detectedPkg)
-                    val resolvedCategory = if (isOwnApp) {
-                        AppCategory.NEUTRAL
-                    } else if (detectedPkg == activePackage && sessionReclassifiedToWork) {
-                        AppCategory.WORK
+                    val freshSignal = if (preferences.contextSignalsEnabled.value && !isOwnApp) {
+                        ContextSignalBus.getFreshSignal(detectedPkg, now)
                     } else {
-                        AppCategory.fromName(appEntry.category)
+                        null
                     }
 
-                    if (detectedPkg != activePackage) {
-                        // Package changed -> close previous session, start new one
-                        finalizeActiveSession(now)
-                        sessionReclassifiedToWork = false
+                    val evalSignal = freshSignal ?: ContextSignal(
+                        packageName = detectedPkg,
+                        appName = appEntry.appName,
+                        source = SignalSource.APP,
+                        timestampMs = now
+                    )
 
-                        // Reset continuous timepass when leaving Timepass (except brief overlay/own app check)
+                    val match = if (isOwnApp) {
+                        null
+                    } else {
+                        repository.evaluateContext(evalSignal, appEntry)
+                    }
+
+                    val resolvedContextTag = match?.contextTag
+                    val overrideKey = "$detectedPkg|${resolvedContextTag.orEmpty()}"
+                    val useSticky = !isOwnApp &&
+                        stickyOverrideCategory != null &&
+                        (stickyOverrideKey == overrideKey ||
+                            (resolvedContextTag == null && stickyOverrideKey?.startsWith("$detectedPkg|") == true))
+
+                    val resolvedCategory = when {
+                        isOwnApp -> AppCategory.NEUTRAL
+                        useSticky -> stickyOverrideCategory!!
+                        else -> match?.category ?: AppCategory.fromName(appEntry.category)
+                    }
+                    val resolvedConfidence = when {
+                        isOwnApp -> 1.0f
+                        useSticky -> 1.0f
+                        else -> match?.confidence ?: 0.55f
+                    }
+                    val resolvedSource = when {
+                        isOwnApp -> SignalSource.APP
+                        useSticky -> SignalSource.MANUAL
+                        else -> match?.signalSource ?: SignalSource.APP
+                    }
+
+                    val packageChanged = detectedPkg != activePackage
+                    val categoryChangedMidSession = !packageChanged &&
+                        !isOwnApp &&
+                        activeSessionId != null &&
+                        resolvedCategory != activeCategory
+
+                    val contextChangedSignificantly = !packageChanged &&
+                        !isOwnApp &&
+                        activeSessionId != null &&
+                        !resolvedContextTag.isNullOrBlank() &&
+                        resolvedContextTag != activeContextTag &&
+                        resolvedCategory == activeCategory
+
+                    if (packageChanged || categoryChangedMidSession) {
+                        // Close previous segment cleanly so prior Kaam/Timepass minutes stay intact!
+                        finalizeActiveSession(now)
+
+                        if (packageChanged) {
+                            stickyOverrideKey = null
+                            stickyOverrideCategory = null
+                        }
+
                         if (resolvedCategory != AppCategory.TIMEPASS && !isOwnApp) {
                             continuousTimepassMs = 0L
                         }
 
                         activePackage = detectedPkg
                         activeAppName = appEntry.appName
+                        activeContextTag = resolvedContextTag
                         activeCategory = resolvedCategory
+                        activeConfidence = resolvedConfidence
+                        activeSignalSource = resolvedSource
                         activeSessionStartMs = now
 
                         if (!isOwnApp) {
                             val workReason = if (resolvedCategory == AppCategory.WORK) {
-                                preferences.activeWorkReason.value
+                                preferences.activeWorkReason.value ?: match?.matchedRuleLabel
                             } else {
-                                null
+                                match?.matchedRuleLabel
                             }
                             activeSessionId = repository.createSession(
                                 packageName = detectedPkg,
                                 appName = appEntry.appName,
                                 category = resolvedCategory,
                                 startTimeMs = now,
-                                reasonTag = workReason
+                                reasonTag = workReason,
+                                contextTag = resolvedContextTag,
+                                confidence = resolvedConfidence,
+                                signalSource = resolvedSource
                             )
                         } else {
                             activeSessionId = null
                         }
+                    } else if (contextChangedSignificantly) {
+                        // Update active segment's context label & confidence without fragmenting if category stayed same
+                        activeContextTag = resolvedContextTag
+                        activeConfidence = resolvedConfidence
+                        activeSignalSource = resolvedSource
+                        activeSessionId?.let { sid ->
+                            repository.updateSessionContext(sid, resolvedContextTag, resolvedConfidence, resolvedSource)
+                            repository.updateSessionProgress(sid, now)
+                        }
                     } else {
-                        // Same package still in foreground
                         activeCategory = resolvedCategory
                         activeAppName = appEntry.appName
+                        activeConfidence = resolvedConfidence
+                        activeSignalSource = resolvedSource
                         activeSessionId?.let { sid ->
                             repository.updateSessionProgress(sid, now)
                         }
@@ -228,42 +325,35 @@ class UsageMonitorService : Service() {
 
                         if (continuousTimepassMs >= thresholdMs && cooldownPassed) {
                             val triggeredSessionId = activeSessionId
-                            val triggeredAppName = activeAppName
+                            val labelWithCtx = activeContextTag?.let { "${activeAppName} ($it)" } ?: activeAppName
                             if (triggeredSessionId != null) {
                                 repository.recordInterruption(triggeredSessionId)
                             }
                             continuousTimepassMs = 0L
 
                             overlayManager.showInterruption(
-                                appName = triggeredAppName,
+                                appName = labelWithCtx,
                                 minutes = thresholdMinutes,
                                 onReasonSelected = { reason, reclassifyAsWork ->
                                     lastOverlayDismissedAtMs = System.currentTimeMillis()
                                     serviceScope.launch {
                                         if (triggeredSessionId != null) {
                                             if (reclassifyAsWork) {
-                                                sessionReclassifiedToWork = true
+                                                stickyOverrideKey = "${activePackage.orEmpty()}|${activeContextTag.orEmpty()}"
+                                                stickyOverrideCategory = AppCategory.WORK
                                                 activeCategory = AppCategory.WORK
+                                                activeConfidence = 1.0f
+                                                activeSignalSource = SignalSource.MANUAL
                                                 repository.reclassifySessionAsWork(
                                                     triggeredSessionId,
-                                                    reason
+                                                    reason,
+                                                    SignalSource.MANUAL
                                                 )
                                             } else {
-                                                repository.tagSessionReason(
-                                                    triggeredSessionId,
-                                                    reason
-                                                )
+                                                repository.tagSessionReason(triggeredSessionId, reason)
                                             }
                                         }
-                                        val s = repository.getSummaryOrCompute(TimeUtils.todayKey())
-                                        repository.updateLiveState {
-                                            it.copy(
-                                                currentCategory = activeCategory,
-                                                todayWorkMs = s.workDurationMs,
-                                                todayOfflineMs = s.offlineDurationMs,
-                                                todayTimepassMs = s.timepassDurationMs
-                                            )
-                                        }
+                                        refreshLiveTotals(repository)
                                     }
                                 },
                                 onStopAndClose = {
@@ -297,6 +387,96 @@ class UsageMonitorService : Service() {
         }
     }
 
+    /**
+     * Mid-session manual flip ("Mark as Kaam" / "Mark as Timepass").
+     * Closes the current segment at `now` so prior minutes remain untouched,
+     * then immediately opens a new segment in the requested bucket!
+     */
+    private suspend fun handleManualOverride(newCategory: AppCategory, overrideContextTag: String?) {
+        val app = application as FocusAuditApp
+        val repo = app.repository
+        val now = System.currentTimeMillis()
+
+        val targetPkg = activePackage ?: repo.liveState.value.currentPackage
+        if (targetPkg == null || targetPkg == packageName) {
+            // Fall back to flipping the latest meaningful recorded block
+            repo.flipLastBlock()
+            return
+        }
+
+        val appName = activeAppName.takeIf { it != "Idle" && it != "Screen Off" }
+            ?: repo.resolveAppName(targetPkg)
+        val cleanCtx = ContextSanitizer.sanitizeContextTag(overrideContextTag ?: activeContextTag)
+
+        // Close current block at `now` preserving earlier minutes in their original category
+        finalizeActiveSession(now)
+
+        stickyOverrideKey = "$targetPkg|${cleanCtx.orEmpty()}"
+        stickyOverrideCategory = newCategory
+        activePackage = targetPkg
+        activeAppName = appName
+        activeContextTag = cleanCtx
+        activeCategory = newCategory
+        activeConfidence = 1.0f
+        activeSignalSource = SignalSource.MANUAL
+        activeSessionStartMs = now
+        continuousTimepassMs = 0L
+
+        activeSessionId = repo.createSession(
+            packageName = targetPkg,
+            appName = appName,
+            category = newCategory,
+            startTimeMs = now,
+            reasonTag = "Manual: ${newCategory.shortLabel}",
+            contextTag = cleanCtx,
+            confidence = 1.0f,
+            signalSource = SignalSource.MANUAL
+        )
+
+        repo.updateLiveState {
+            it.copy(
+                lastOverrideMessage = "Switched ${cleanCtx ?: appName} → ${newCategory.shortLabel} (prior minutes saved)"
+            )
+        }
+        updateNotificationAndState(repo, app.preferences, now, 0L)
+    }
+
+    private suspend fun handleFlipLastBlock() {
+        val app = application as FocusAuditApp
+        val repo = app.repository
+        val flipped = repo.flipLastBlock()
+        if (flipped != null) {
+            val newCat = AppCategory.fromName(flipped.category)
+            if (flipped.id == activeSessionId) {
+                activeCategory = newCat
+                activeConfidence = 1.0f
+                activeSignalSource = SignalSource.FLIP
+                stickyOverrideKey = "${flipped.packageName}|${flipped.contextTag.orEmpty()}"
+                stickyOverrideCategory = newCat
+                if (newCat != AppCategory.TIMEPASS) continuousTimepassMs = 0L
+            }
+        }
+        val now = System.currentTimeMillis()
+        val elapsed = if (activeSessionStartMs > 0L) now - activeSessionStartMs else 0L
+        updateNotificationAndState(repo, app.preferences, now, elapsed)
+    }
+
+    private suspend fun refreshLiveTotals(repository: com.focusaudit.app.data.repository.FocusAuditRepository) {
+        val s = repository.getSummaryOrCompute(TimeUtils.todayKey())
+        repository.updateLiveState {
+            it.copy(
+                currentCategory = activeCategory,
+                currentContextTag = activeContextTag,
+                currentConfidence = activeConfidence,
+                currentSignalSource = activeSignalSource,
+                todayWorkMs = s.workDurationMs,
+                todayOfflineMs = s.offlineDurationMs,
+                todayTimepassMs = s.timepassDurationMs,
+                todayReviewMs = s.reviewDurationMs
+            )
+        }
+    }
+
     private suspend fun updateNotificationAndState(
         repository: com.focusaudit.app.data.repository.FocusAuditRepository,
         preferences: com.focusaudit.app.data.local.PreferencesManager,
@@ -313,19 +493,24 @@ class UsageMonitorService : Service() {
 
         val liveWorkMs = summary.workDurationMs + summary.offlineDurationMs + activeOfflineElapsed
         val liveTimepassMs = summary.timepassDurationMs
+        val liveReviewMs = summary.reviewDurationMs
 
         repository.updateLiveState {
             it.copy(
                 isServiceRunning = true,
                 currentPackage = activePackage,
                 currentAppName = activeAppName,
+                currentContextTag = activeContextTag,
                 currentCategory = activeCategory,
+                currentConfidence = activeConfidence,
+                currentSignalSource = activeSignalSource,
                 currentSessionId = activeSessionId,
                 currentSessionElapsedMs = sessionElapsedMs,
                 continuousTimepassMs = continuousTimepassMs,
                 todayWorkMs = summary.workDurationMs,
                 todayOfflineMs = summary.offlineDurationMs,
-                todayTimepassMs = summary.timepassDurationMs
+                todayTimepassMs = summary.timepassDurationMs,
+                todayReviewMs = summary.reviewDurationMs
             )
         }
 
@@ -333,7 +518,9 @@ class UsageMonitorService : Service() {
             context = this,
             workMs = liveWorkMs,
             timepassMs = liveTimepassMs,
+            reviewMs = liveReviewMs,
             currentAppName = activeAppName,
+            currentContextTag = activeContextTag,
             currentCategory = activeCategory,
             isOfflineActive = offlineActive != null
         )
@@ -376,7 +563,7 @@ class UsageMonitorService : Service() {
         val app = application as FocusAuditApp
         val minutes = app.preferences.thresholdMinutes.value
         overlayManager.showInterruption(
-            appName = "Instagram (Preview)",
+            appName = "Chrome (pinterest.com)",
             minutes = minutes,
             onReasonSelected = { _, _ -> },
             onStopAndClose = { },
@@ -397,7 +584,9 @@ class UsageMonitorService : Service() {
                 isServiceRunning = false,
                 currentPackage = null,
                 currentAppName = "Paused",
+                currentContextTag = null,
                 currentCategory = AppCategory.NEUTRAL,
+                currentConfidence = 0.0f,
                 currentSessionId = null,
                 currentSessionElapsedMs = 0L,
                 continuousTimepassMs = 0L
@@ -410,14 +599,17 @@ class UsageMonitorService : Service() {
         const val ACTION_START = "com.focusaudit.app.ACTION_START_MONITOR"
         const val ACTION_STOP = "com.focusaudit.app.ACTION_STOP_MONITOR"
         const val ACTION_TEST_OVERLAY = "com.focusaudit.app.ACTION_TEST_OVERLAY"
+        const val ACTION_OVERRIDE_CURRENT = "com.focusaudit.app.ACTION_OVERRIDE_CURRENT"
+        const val ACTION_FLIP_LAST = "com.focusaudit.app.ACTION_FLIP_LAST"
+
+        const val EXTRA_OVERRIDE_CATEGORY = "extra_override_category"
+        const val EXTRA_OVERRIDE_CONTEXT = "extra_override_context"
 
         fun start(context: Context) {
             val intent = Intent(context, UsageMonitorService::class.java).apply {
                 action = ACTION_START
             }
-            runCatching {
-                ContextCompat.startForegroundService(context, intent)
-            }
+            runCatching { ContextCompat.startForegroundService(context, intent) }
         }
 
         fun stop(context: Context) {
@@ -431,9 +623,23 @@ class UsageMonitorService : Service() {
             val intent = Intent(context, UsageMonitorService::class.java).apply {
                 action = ACTION_TEST_OVERLAY
             }
-            runCatching {
-                ContextCompat.startForegroundService(context, intent)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun overrideCurrent(context: Context, category: AppCategory, contextTag: String? = null) {
+            val intent = Intent(context, UsageMonitorService::class.java).apply {
+                action = ACTION_OVERRIDE_CURRENT
+                putExtra(EXTRA_OVERRIDE_CATEGORY, category.name)
+                if (contextTag != null) putExtra(EXTRA_OVERRIDE_CONTEXT, contextTag)
             }
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun flipLastBlock(context: Context) {
+            val intent = Intent(context, UsageMonitorService::class.java).apply {
+                action = ACTION_FLIP_LAST
+            }
+            runCatching { ContextCompat.startForegroundService(context, intent) }
         }
     }
 }

@@ -18,6 +18,9 @@ interface UsageSessionDao {
     @Query("SELECT * FROM usage_sessions WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): UsageSessionEntity?
 
+    @Query("SELECT * FROM usage_sessions WHERE dateKey = :dateKey AND isOffline = 0 ORDER BY endTimeMs DESC LIMIT 10")
+    suspend fun getLatestAppSessions(dateKey: String): List<UsageSessionEntity>
+
     @Insert
     suspend fun insert(session: UsageSessionEntity): Long
 
@@ -27,8 +30,26 @@ interface UsageSessionDao {
     @Query("UPDATE usage_sessions SET reasonTag = :reasonTag WHERE id = :sessionId")
     suspend fun updateReason(sessionId: Long, reasonTag: String)
 
-    @Query("UPDATE usage_sessions SET category = :newCategory, reasonTag = :reasonTag, wasReclassified = 1 WHERE id = :sessionId")
-    suspend fun reclassifySession(sessionId: Long, newCategory: String, reasonTag: String)
+    @Query(
+        "UPDATE usage_sessions SET category = :newCategory, reasonTag = :reasonTag, wasReclassified = 1, confidence = :confidence, signalSource = :signalSource WHERE id = :sessionId"
+    )
+    suspend fun reclassifySession(
+        sessionId: Long,
+        newCategory: String,
+        reasonTag: String,
+        confidence: Float = 1.0f,
+        signalSource: String = "MANUAL"
+    )
+
+    @Query(
+        "UPDATE usage_sessions SET contextTag = :contextTag, confidence = :confidence, signalSource = :signalSource WHERE id = :sessionId"
+    )
+    suspend fun updateContextMetadata(
+        sessionId: Long,
+        contextTag: String?,
+        confidence: Float,
+        signalSource: String
+    )
 
     @Query("UPDATE usage_sessions SET interruptionCount = interruptionCount + 1 WHERE id = :sessionId")
     suspend fun incrementInterruption(sessionId: Long)

@@ -2,9 +2,12 @@
 <resources>
     <string name="app_name">FocusAudit</string>
     <string name="channel_monitor_name">Live Usage Monitor</string>
-    <string name="channel_monitor_desc">Shows today\'s live Kaam vs Timepass timer in the background.</string>
+    <string name="channel_monitor_desc">Shows today\'s live Kaam vs Timepass timer and quick flip actions in the background.</string>
     <string name="channel_report_name">Night Reality Report</string>
     <string name="channel_report_desc">Daily 9:30 PM accountability summary notification.</string>
     <string name="channel_alert_name">Mindful Alerts</string>
     <string name="channel_alert_desc">Fallback nudges when floating overlay permission is disabled.</string>
+    <string name="accessibility_service_label">FocusAudit Context Reader</string>
+    <string name="accessibility_service_desc">Optional: Reads only browser domain (e.g. github.com) and safe mixed-app titles (Pinterest, YouTube) to classify Kaam vs Timepass. Never reads passwords or form fields.</string>
+    <string name="notification_listener_label">FocusAudit Notification Context</string>
 </resources>

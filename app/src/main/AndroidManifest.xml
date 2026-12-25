@@ -25,6 +25,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Optional report webhook delivery queue (never sends unless user configures a webhook URL) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- Allow discovering installed launchable apps on Android 11+ -->
     <queries>
         <intent>
@@ -55,6 +59,20 @@
             </intent-filter>
         </activity>
 
+        <!-- Share-intent target for quick Chrome / Pinterest context classification -->
+        <activity
+            android:name=".ShareContextActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="Classify with FocusAudit"
+            android:theme="@style/Theme.FocusAudit.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".service.UsageMonitorService"
             android:enabled="true"
@@ -64,6 +82,38 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Real-time foreground app usage auditing and mindful scrolling interruption overlay" />
         </service>
+
+        <!-- Optional Accessibility service for browser URL domain & mixed-app title context -->
+        <service
+            android:name=".service.ContextAccessibilityService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/context_accessibility_config" />
+        </service>
+
+        <!-- Optional Notification Listener for sanitized mixed-app topic hints -->
+        <service
+            android:name=".service.ContextNotificationListenerService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".service.MonitorActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
 
         <receiver
             android:name=".service.DailyReportReceiver"

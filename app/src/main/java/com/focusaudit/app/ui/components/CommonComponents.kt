@@ -127,6 +127,7 @@ fun CategoryBadge(category: AppCategory, modifier: Modifier = Modifier) {
     val (bg, fg) = when (category) {
         AppCategory.WORK -> EmeraldContainer to EmeraldWork
         AppCategory.TIMEPASS -> CoralContainer to CoralTimepass
+        AppCategory.REVIEW -> Color(0xFF0E2530) to Color(0xFF38BDF8)
         AppCategory.NEUTRAL -> NeutralContainer to TextSecondary
     }
     Box(

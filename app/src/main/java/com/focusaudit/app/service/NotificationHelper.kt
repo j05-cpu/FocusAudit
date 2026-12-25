@@ -66,7 +66,9 @@ object NotificationHelper {
         context: Context,
         workMs: Long,
         timepassMs: Long,
+        reviewMs: Long = 0L,
         currentAppName: String,
+        currentContextTag: String? = null,
         currentCategory: AppCategory,
         isOfflineActive: Boolean
     ): Notification {
@@ -81,15 +83,47 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val markWorkIntent = PendingIntent.getBroadcast(
+            context,
+            201,
+            Intent(context, MonitorActionReceiver::class.java).apply {
+                action = MonitorActionReceiver.ACTION_MARK_WORK
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val markTimepassIntent = PendingIntent.getBroadcast(
+            context,
+            202,
+            Intent(context, MonitorActionReceiver::class.java).apply {
+                action = MonitorActionReceiver.ACTION_MARK_TIMEPASS
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val flipLastIntent = PendingIntent.getBroadcast(
+            context,
+            203,
+            Intent(context, MonitorActionReceiver::class.java).apply {
+                action = MonitorActionReceiver.ACTION_FLIP_LAST_BLOCK
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val workText = TimeUtils.formatDurationCompact(workMs)
         val timepassText = TimeUtils.formatDurationCompact(timepassMs)
-        val title = "Kaam: $workText  •  Timepass: $timepassText"
+        val reviewSuffix = if (reviewMs >= 60_000L) "  •  Review: ${TimeUtils.formatDurationCompact(reviewMs)}" else ""
+        val title = "FocusAudit — Kaam: $workText  •  Timepass: $timepassText$reviewSuffix"
+
+        val contextLabel = currentContextTag?.takeIf { it.isNotBlank() && !it.equals(currentAppName, true) }
+            ?.let { "$currentAppName • $it" }
+            ?: currentAppName
+
         val subtitle = when {
             isOfflineActive -> "Offline Kaam timer chal raha hai"
-            currentCategory == AppCategory.TIMEPASS -> "Active: $currentAppName (Timepass)"
-            currentCategory == AppCategory.WORK -> "Active: $currentAppName (Kaam)"
+            currentCategory == AppCategory.TIMEPASS -> "Timepass: $contextLabel"
+            currentCategory == AppCategory.WORK -> "Kaam: $contextLabel"
+            currentCategory == AppCategory.REVIEW -> "Review: $contextLabel"
             currentAppName == "Idle" || currentAppName == "Screen Off" -> "Tracking active in background"
-            else -> "Active: $currentAppName"
+            else -> "Active: $contextLabel"
         }
 
         return NotificationCompat.Builder(context, CHANNEL_MONITOR)
@@ -102,6 +136,9 @@ object NotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(pendingIntent)
+            .addAction(0, "Mark Kaam", markWorkIntent)
+            .addAction(0, "Timepass", markTimepassIntent)
+            .addAction(0, "Flip Last", flipLastIntent)
             .build()
     }
 
@@ -110,6 +147,7 @@ object NotificationHelper {
         score: Int,
         workMs: Long,
         timepassMs: Long,
+        reviewMs: Long = 0L,
         verdict: String
     ) {
         ensureChannels(context)
@@ -124,8 +162,9 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val reviewText = if (reviewMs > 0L) " | Review: ${TimeUtils.formatDurationCompact(reviewMs)}" else ""
         val summaryLine =
-            "Kaam: ${TimeUtils.formatDurationCompact(workMs)} | Timepass: ${TimeUtils.formatDurationCompact(timepassMs)} | Score: $score%"
+            "Kaam: ${TimeUtils.formatDurationCompact(workMs)} | Timepass: ${TimeUtils.formatDurationCompact(timepassMs)}$reviewText | Score: $score%"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_REPORT)
             .setSmallIcon(R.drawable.ic_notification)

@@ -10,6 +10,7 @@ data class DailySummaryEntity(
     val workDurationMs: Long = 0L,
     val offlineDurationMs: Long = 0L,
     val timepassDurationMs: Long = 0L,
+    val reviewDurationMs: Long = 0L,
     val neutralDurationMs: Long = 0L,
     val productivityScore: Int = 0,
     val verdict: String = "",

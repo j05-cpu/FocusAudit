@@ -1,11 +1,44 @@
 package com.focusaudit.app.data.repository
 
 import com.focusaudit.app.data.model.AppCategory
+import java.util.Locale
 
 object DefaultCategoryClassifier {
 
-    private val workPackagesExact = setOf(
+    /**
+     * Browsers and mixed-purpose apps whose real Kaam vs Timepass value
+     * depends on active domain/title/board/keyword context instead of static package name.
+     */
+    val browserPackages = setOf(
         "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.chrome.canary",
+        "org.mozilla.firefox",
+        "org.mozilla.focus",
+        "com.microsoft.emmx",
+        "com.brave.browser",
+        "com.opera.browser",
+        "com.opera.mini.native",
+        "com.sec.android.app.sbrowser",
+        "com.duckduckgo.mobile.android",
+        "com.kiwibrowser.browser",
+        "com.vivaldi.browser",
+        "com.vivo.browser"
+    )
+
+    val mixedContextPackages = browserPackages + setOf(
+        "com.pinterest",
+        "com.google.android.youtube",
+        "com.reddit.frontpage",
+        "com.twitter.android",
+        "com.linkedin.android",
+        "org.telegram.messenger",
+        "com.whatsapp",
+        "com.whatsapp.w4b"
+    )
+
+    private val workPackagesExact = setOf(
         "com.termux",
         "com.github.android",
         "com.google.android.keep",
@@ -27,19 +60,15 @@ object DefaultCategoryClassifier {
         "com.openai.chatgpt",
         "com.anthropic.claude",
         "com.google.android.apps.bard",
-        "org.telegram.messenger",
-        "com.linkedin.android"
+        "com.figma.mirror"
     )
 
     private val timepassPackagesExact = setOf(
         "com.instagram.android",
         "com.instagram.lite",
-        "com.google.android.youtube",
         "com.facebook.katana",
         "com.facebook.lite",
         "com.snapchat.android",
-        "com.twitter.android",
-        "com.reddit.frontpage",
         "com.zhiliaoapp.musically",
         "in.mohalla.sharechat",
         "in.mohalla.video",
@@ -55,8 +84,7 @@ object DefaultCategoryClassifier {
         "com.supercell.clashofclans",
         "com.supercell.clashroyale",
         "com.king.candycrushsaga",
-        "com.ludo.king",
-        "com.pinterest"
+        "com.ludo.king"
     )
 
     private val neutralPackagesExact = setOf(
@@ -66,11 +94,11 @@ object DefaultCategoryClassifier {
         "com.vivo.dialer",
         "com.android.contacts",
         "com.google.android.contacts",
-        "com.google.android.apps.nbu.paisa.user", // GPay
+        "com.google.android.apps.nbu.paisa.user",
         "com.phonepe.app",
         "net.one97.paytm",
-        "in.org.npci.upiapp", // BHIM
-        "com.dreamplug.androidapp", // CRED
+        "in.org.npci.upiapp",
+        "com.dreamplug.androidapp",
         "com.android.camera",
         "com.android.camera2",
         "com.vivo.camera",
@@ -86,13 +114,16 @@ object DefaultCategoryClassifier {
         "termux", "github", "antigravity", "notes", "keep", "notion", "docs",
         "sheets", "slides", "office", "pdf", "editor", "studio", "code",
         "terminal", "calendar", "task", "todo", "jira", "slack", "teams",
-        "mail", "chrome", "browser", "drive", "classroom", "coursera", "udemy",
-        "duolingo", "kindle"
+        "mail", "drive", "classroom", "coursera", "udemy", "duolingo", "kindle", "figma"
+    )
+
+    private val browserKeywords = listOf(
+        "chrome", "browser", "firefox", "brave", "edge", "safari", "opera", "duckduckgo"
     )
 
     private val timepassKeywords = listOf(
-        "instagram", "youtube", "reels", "shorts", "tiktok", "facebook",
-        "snapchat", "reddit", "netflix", "hotstar", "primevideo", "game",
+        "instagram", "reels", "shorts", "tiktok", "facebook",
+        "snapchat", "netflix", "hotstar", "primevideo", "game",
         "games", "gaming", "bgmi", "pubg", "freefire", "ludo", "candy",
         "clash", "moj", "josh", "sharechat", "meme", "twitch"
     )
@@ -103,11 +134,29 @@ object DefaultCategoryClassifier {
         "calculator", "launcher", "systemui", "permission", "gallery"
     )
 
+    fun isBrowser(packageName: String, appName: String = ""): Boolean {
+        val pkg = packageName.lowercase(Locale.US)
+        val name = appName.lowercase(Locale.US)
+        return pkg in browserPackages || browserKeywords.any { pkg.contains(it) || name.contains(it) }
+    }
+
+    fun isMixedContextApp(packageName: String, appName: String = ""): Boolean {
+        val pkg = packageName.lowercase(Locale.US)
+        val name = appName.lowercase(Locale.US)
+        return pkg in mixedContextPackages ||
+            isBrowser(pkg, name) ||
+            name.contains("pinterest") ||
+            name.contains("youtube") ||
+            name.contains("reddit")
+    }
+
     fun classify(packageName: String, appName: String): AppCategory {
-        val pkg = packageName.lowercase()
-        val name = appName.lowercase()
+        val pkg = packageName.lowercase(Locale.US)
+        val name = appName.lowercase(Locale.US)
 
         if (pkg in neutralPackagesExact) return AppCategory.NEUTRAL
+        // Browsers & mixed apps are NOT locked into Kaam/Neutral statically
+        if (isMixedContextApp(pkg, name)) return AppCategory.REVIEW
         if (pkg in timepassPackagesExact) return AppCategory.TIMEPASS
         if (pkg in workPackagesExact) return AppCategory.WORK
 

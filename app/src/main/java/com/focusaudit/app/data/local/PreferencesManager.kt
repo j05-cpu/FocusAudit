@@ -34,6 +34,12 @@ class PreferencesManager(context: Context) {
     private val _lastReportNotifiedDate = MutableStateFlow(prefs.getString(KEY_LAST_REPORT_DATE, null))
     val lastReportNotifiedDate: StateFlow<String?> = _lastReportNotifiedDate.asStateFlow()
 
+    private val _webhookUrl = MutableStateFlow(prefs.getString(KEY_WEBHOOK_URL, "") ?: "")
+    val webhookUrl: StateFlow<String> = _webhookUrl.asStateFlow()
+
+    private val _contextSignalsEnabled = MutableStateFlow(prefs.getBoolean(KEY_CONTEXT_SIGNALS_ENABLED, true))
+    val contextSignalsEnabled: StateFlow<Boolean> = _contextSignalsEnabled.asStateFlow()
+
     fun setThresholdMinutes(minutes: Int) {
         val clamped = minutes.coerceIn(1, 60)
         prefs.edit().putInt(KEY_THRESHOLD_MINUTES, clamped).apply()
@@ -84,6 +90,19 @@ class PreferencesManager(context: Context) {
         _lastReportNotifiedDate.value = dateKey
     }
 
+    fun setWebhookUrl(url: String) {
+        val cleaned = url.trim()
+        prefs.edit().putString(KEY_WEBHOOK_URL, cleaned).apply()
+        _webhookUrl.value = cleaned
+    }
+
+    fun getWebhookUrl(): String = prefs.getString(KEY_WEBHOOK_URL, "")?.trim().orEmpty()
+
+    fun setContextSignalsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CONTEXT_SIGNALS_ENABLED, enabled).apply()
+        _contextSignalsEnabled.value = enabled
+    }
+
     private fun loadOfflineSession(): ActiveOfflineSession? {
         val start = prefs.getLong(KEY_OFFLINE_START_MS, 0L)
         if (start <= 0L) return null
@@ -101,6 +120,8 @@ class PreferencesManager(context: Context) {
         private const val KEY_OFFLINE_REASON = "offline_reason"
         private const val KEY_ACTIVE_WORK_REASON = "active_work_reason"
         private const val KEY_LAST_REPORT_DATE = "last_report_notified_date"
+        private const val KEY_WEBHOOK_URL = "report_webhook_url"
+        private const val KEY_CONTEXT_SIGNALS_ENABLED = "context_signals_enabled"
 
         const val REPORT_HOUR = 21
         const val REPORT_MINUTE = 30

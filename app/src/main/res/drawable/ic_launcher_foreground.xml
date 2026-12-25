@@ -1,31 +1,113 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer subtle focus ring -->
+
+    <!-- Soft outer glow behind focus aperture ring -->
     <path
         android:fillColor="#00000000"
         android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z"
-        android:strokeWidth="4.5"
-        android:strokeColor="#22C55E" />
-    <!-- Accent gap arc in coral representing awareness -->
+        android:strokeAlpha="0.22"
+        android:strokeColor="#FF22C55E"
+        android:strokeWidth="10" />
+
+    <!-- Primary Kaam arc (Emerald -> Electric Cyan gradient, ~270 degrees) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M75.2,32.8 A30,30 0 0,1 84,54"
-        android:strokeWidth="4.5"
+        android:pathData="M84,54 A30,30 0 1,1 54,24"
         android:strokeLineCap="round"
-        android:strokeColor="#EF4444" />
-    <!-- Inner target dot / shield eye -->
-    <path
-        android:fillColor="#19222E"
-        android:pathData="M54,36 A18,18 0 1,1 53.99,36 Z" />
-    <!-- Checkmark / audit tick -->
+        android:strokeWidth="6.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="84"
+                android:endY="58"
+                android:startX="24"
+                android:startY="24"
+                android:type="linear">
+                <item android:color="#FF06B6D4" android:offset="0.0" />
+                <item android:color="#FF10B981" android:offset="0.5" />
+                <item android:color="#FF4ADE80" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Mindful Timepass awareness arc (Warm Coral -> Amber gradient, top-right quadrant) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M45,54 L51.5,60.5 L64,47.5"
-        android:strokeWidth="4.5"
+        android:pathData="M62,25.1 A30,30 0 0,1 82.9,46"
+        android:strokeLineCap="round"
+        android:strokeWidth="6.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="83"
+                android:endY="46"
+                android:startX="62"
+                android:startY="25"
+                android:type="linear">
+                <item android:color="#FFFBBF24" android:offset="0.0" />
+                <item android:color="#FFF97316" android:offset="0.5" />
+                <item android:color="#FFFB7185" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Sculpted inner dark-glass badge disc -->
+    <path android:pathData="M54,32 A22,22 0 1,1 53.99,32 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="72"
+                android:endY="76"
+                android:startX="36"
+                android:startY="32"
+                android:type="linear">
+                <item android:color="#FF1F3042" android:offset="0.0" />
+                <item android:color="#FF111C28" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp subtle glass rim highlight on inner disc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,32 A22,22 0 1,1 53.99,32 Z"
+        android:strokeAlpha="0.28"
+        android:strokeColor="#FFE2E8F0"
+        android:strokeWidth="1.2" />
+
+    <!-- Subtle reticle corner ticks inside the badge (precision audit motif) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,35.5 L54,38.5 M54,69.5 L54,72.5 M35.5,54 L38.5,54 M69.5,54 L72.5,54"
+        android:strokeAlpha="0.45"
+        android:strokeColor="#FF38BDF8"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+
+    <!-- Bold luminous audit checkmark -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43.5,54.2 L50.8,61.6 L65.2,46.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeColor="#22C55E" />
+        android:strokeWidth="5.6">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="65"
+                android:endY="46"
+                android:startX="43"
+                android:startY="62"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FF86EFAC" android:offset="0.65" />
+                <item android:color="#FF22C55E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp 4-point spark star accented at top-right gap -->
+    <path
+        android:fillColor="#FFFDE68A"
+        android:pathData="M78,24 L79.3,27.7 L83,29 L79.3,30.3 L78,34 L76.7,30.3 L73,29 L76.7,27.7 Z" />
 </vector>
